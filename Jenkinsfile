@@ -2,6 +2,14 @@
 pipeline {
     agent any
 
+    parameters {
+        string(
+            name: 'APP_HOST',
+            defaultValue: '172.31.20.67',
+            description: 'Private IP address of the Application EC2 server'
+        )
+    }
+
     environment {
         BACKEND_IMAGE  = 'rookie241099/shortlink-backend'
         FRONTEND_IMAGE = 'rookie241099/shortlink-frontend'
