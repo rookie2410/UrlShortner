@@ -33,6 +33,7 @@ pipeline {
                         -f backend/Dockerfile backend
 
                     docker build \
+                        --build-arg VITE_API_BASE_URL=http://100.56.227.149:8000/api/v1 \
                         -t ${FRONTEND_IMAGE}:${IMAGE_TAG} \
                         -t ${FRONTEND_IMAGE}:latest \
                         -f frontend/Dockerfile frontend
