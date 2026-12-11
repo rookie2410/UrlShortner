@@ -90,99 +90,63 @@ pipeline {
                         )
                     ]) {
                         sh '''
-                        set -eu
+                            set -eu
 
-                        echo "Creating deployment directory..."
+                            echo "Creating deployment directory..."
 
-                        ssh ${APP_USER}@${APP_HOST} \
-                            "mkdir -p ${DEPLOY_DIR}"
+                            ssh ${APP_USER}@${APP_HOST} \
+                                "mkdir -p ${DEPLOY_DIR}"
 
-                        echo "Transferring Compose configuration..."
+                            echo "Transferring Docker Compose file..."
 
-                        scp docker-compose.yml \
-                            ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/docker-compose.yml
+                            scp docker-compose.yml \
+                                ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/docker-compose.yml
 
-                        echo "Transferring complete environment file..."
+                            echo "Transferring complete environment file..."
 
-                        scp "$ENV_FILE" \
-                            ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/.env
+                            scp "$ENV_FILE" \
+                                ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/.env
 
-                        echo "Setting environment file permissions..."
+                            ssh ${APP_USER}@${APP_HOST} \
+                                "chmod 600 ${DEPLOY_DIR}/.env"
 
-                        ssh ${APP_USER}@${APP_HOST} \
-                            "chmod 600 ${DEPLOY_DIR}/.env"
+                            echo "Transferring environment update script..."
 
-                        echo "Updating public IP configuration..."
+                            scp update_env.py \
+                                ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/update_env.py
 
-                        ssh ${APP_USER}@${APP_HOST} \
-                            "cd ${DEPLOY_DIR} && \
-                            python3 - ${APP_PUBLIC_IP} <<'PY'
-    import sys
-    from pathlib import Path
+                            echo "Updating public IP configuration..."
 
-    public_ip = sys.argv[1]
-    env_file = Path('.env')
+                            ssh ${APP_USER}@${APP_HOST} \
+                                "python3 ${DEPLOY_DIR}/update_env.py '${APP_PUBLIC_IP}'"
 
-    updates = {
-        'PUBLIC_BASE_URL': f'http://{public_ip}:8000',
-        'FRONTEND_API_BASE_URL': f'http://{public_ip}:8000/api/v1',
-        'VITE_API_BASE_URL': f'http://{public_ip}:8000/api/v1',
-        'ALLOWED_FRONTEND_ORIGINS': f'http://{public_ip}:8080',
-    }
+                            echo "Validating Docker Compose configuration..."
 
-    lines = env_file.read_text().splitlines()
-    updated = set()
-    result = []
+                            ssh ${APP_USER}@${APP_HOST} \
+                                "cd ${DEPLOY_DIR} && docker compose config --quiet"
 
-    for line in lines:
-        stripped = line.strip()
+                            echo "Stopping and removing previous containers..."
 
-        if not stripped or stripped.startswith('#') or '=' not in line:
-            result.append(line)
-            continue
+                            ssh ${APP_USER}@${APP_HOST} \
+                                "cd ${DEPLOY_DIR} && docker compose down"
 
-        key = line.split('=', 1)[0].strip()
+                            echo "Pulling versioned Docker images..."
 
-        if key in updates:
-            result.append(f'{key}={updates[key]}')
-            updated.add(key)
-        else:
-            result.append(line)
+                            ssh ${APP_USER}@${APP_HOST} \
+                                "cd ${DEPLOY_DIR} && IMAGE_TAG=${IMAGE_TAG} docker compose pull"
 
-    missing = set(updates) - updated
+                            echo "Starting new application containers..."
 
-    if missing:
-        raise SystemExit(
-            'Missing expected environment keys: ' + ', '.join(sorted(missing))
-        )
+                            ssh ${APP_USER}@${APP_HOST} \
+                                "cd ${DEPLOY_DIR} && IMAGE_TAG=${IMAGE_TAG} docker compose up -d --remove-orphans --wait --wait-timeout 120"
 
-    env_file.write_text('\\n'.join(result) + '\\n')
-    print('Updated public IP configuration successfully.')
-    PY"
+                            echo "Verifying deployment..."
 
-                        echo "Stopping and removing previous containers..."
+                            ssh ${APP_USER}@${APP_HOST} \
+                                "cd ${DEPLOY_DIR} && docker compose ps"
 
-                        ssh ${APP_USER}@${APP_HOST} \
-                            "cd ${DEPLOY_DIR} && docker compose down"
-                            
-                        echo "Pulling Docker images: ${IMAGE_TAG}"
-
-                        ssh ${APP_USER}@${APP_HOST} \
-                            "cd ${DEPLOY_DIR} && \
-                            IMAGE_TAG=${IMAGE_TAG} docker compose pull"
-
-                        echo "Starting application..."
-
-                        ssh ${APP_USER}@${APP_HOST} \
-                            "cd ${DEPLOY_DIR} && \
-                            IMAGE_TAG=${IMAGE_TAG} docker compose up -d \
-                            --remove-orphans --wait --wait-timeout 120"
-
-                        echo "Deployment status..."
-
-                        ssh ${APP_USER}@${APP_HOST} \
-                            "cd ${DEPLOY_DIR} && docker compose ps"
-                    '''
+                            echo "Deployment completed."
+                        '''
                     }
                 }
             }
