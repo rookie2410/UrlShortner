@@ -160,6 +160,11 @@ pipeline {
     print('Updated public IP configuration successfully.')
     PY"
 
+                        echo "Stopping and removing previous containers..."
+
+                        ssh ${APP_USER}@${APP_HOST} \
+                            "cd ${DEPLOY_DIR} && docker compose down"
+                            
                         echo "Pulling Docker images: ${IMAGE_TAG}"
 
                         ssh ${APP_USER}@${APP_HOST} \
