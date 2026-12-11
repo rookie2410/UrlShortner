@@ -3,12 +3,18 @@ pipeline {
     agent any
 
     parameters {
-        string(
-            name: 'APP_HOST',
-            defaultValue: '172.31.23.48',
-            description: 'Private IP address of the Application EC2 server'
-        )
-    }
+    string(
+        name: 'APP_HOST',
+        defaultValue: '172.31.23.48',
+        description: 'Private IP address of the Application EC2 server'
+    )
+
+    string(
+        name: 'APP_PUBLIC_IP',
+        defaultValue: '3.87.133.143',
+        description: 'Public IP address of the Application EC2 server'
+    )
+}
 
     environment {
         BACKEND_IMAGE  = 'rookie241099/shortlink-backend'
@@ -40,7 +46,7 @@ pipeline {
                         -f backend/Dockerfile backend
 
                     docker build \
-                        --build-arg VITE_API_BASE_URL=http://172.31.23.48:8000/api/v1 \
+                        --build-arg VITE_API_BASE_URL=http://${APP_PUBLIC_IP}:8000/api/v1 \
                         -t ${FRONTEND_IMAGE}:${IMAGE_TAG} \
                         -t ${FRONTEND_IMAGE}:latest \
                         -f frontend/Dockerfile frontend
