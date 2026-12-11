@@ -128,7 +128,7 @@ pipeline {
                             echo "Stopping and removing previous containers..."
 
                             ssh ${APP_USER}@${APP_HOST} \
-                                "cd ${DEPLOY_DIR} && docker compose down"
+                                "cd ${DEPLOY_DIR} && docker compose stop frontent api worker && docker compose rm -f frontent api worker"
 
                             echo "Pulling versioned Docker images..."
 
