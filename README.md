@@ -58,32 +58,27 @@ When someone visits the short URL, the API resolves the code using Redis when po
 
 ```mermaid
 flowchart TB
-    U[Browser / Visitor]
-    FE[React + TypeScript frontend
-Vite-built static assets]
-    API[FastAPI API
-link creation · redirects · stats]
-    PG[(PostgreSQL
-source of truth)]
-    RC[(Redis cache
-short-code mappings)]
-    RS[(Redis Streams
-click events)]
-    W[Python analytics worker
-validate · persist · acknowledge]
+    U["Browser / Visitor"]
+    FE["React + TypeScript frontend<br/>Vite-built static assets"]
+    API["FastAPI API<br/>Link creation, redirects, stats"]
+    PG[("PostgreSQL<br/>Source of truth")]
+    RC[("Redis cache<br/>Short-code mappings")]
+    RS[("Redis Streams<br/>Click events")]
+    W["Python analytics worker<br/>Validate, persist, acknowledge"]
 
-    U -->|Load application| FE
-    FE -->|Create link / read stats| API
-    U -->|GET /{code}| API
-    API -->|Create / query links| PG
-    API <-->|Cache lookup / fill| RC
-    API -->|Publish click event| RS
-    API -->|HTTP 302 Location| U
-    RS -->|Consume via consumer group| W
-    W -->|Insert idempotently| PG
-    W -->|XACK after persistence| RS
-    PG -->|Persisted analytics| API
+    U -->|"Load application"| FE
+    FE -->|"Create link / Read stats"| API
+    U -->|"GET /{code}"| API
+    API -->|"Create / Query links"| PG
+    API <-->|"Cache lookup / Fill"| RC
+    API -->|"Publish click event"| RS
+    API -->|"HTTP 302 Location"| U
+    RS -->|"Consume via consumer group"| W
+    W -->|"Insert idempotently"| PG
+    W -->|"XACK after persistence"| RS
+    PG -->|"Persisted analytics"| API
 ```
+
 
 The diagram separates the synchronous redirect path from asynchronous analytics processing. The browser receives the redirect without waiting for the worker to write the click event to PostgreSQL. Redis is used for both redirect caching and event transport; PostgreSQL remains the durable source of truth.
 
