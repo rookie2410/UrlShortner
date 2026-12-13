@@ -11,7 +11,14 @@ This README covers the product, architecture, code organization, technology choi
 - [Product overview](#product-overview)
 - [Features](#features)
 - [Architecture](#architecture)
+  - [Component responsibilities](#component-responsibilities)
+  - [Why this architecture?](#why-this-architecture)
+- [Docker application architecture](#docker-application-architecture)
 - [Request and data flows](#request-and-data-flows)
+  - [Create a short link](#1-create-a-short-link)
+  - [Resolve and redirect](#2-resolve-and-redirect)
+  - [Process a click event](#3-process-a-click-event)
+  - [Read analytics](#4-read-analytics)
 - [Technology stack and why it is used](#technology-stack-and-why-it-is-used)
 - [Repository structure](#repository-structure)
 - [Prerequisites](#prerequisites)
@@ -23,6 +30,8 @@ This README covers the product, architecture, code organization, technology choi
 - [Tests and verification](#tests-and-verification)
 - [Troubleshooting](#troubleshooting)
 - [Security, reliability, and limitations](#security-reliability-and-limitations)
+- [Failure handling and recovery](#failure-handling-and-recovery)
+- [Performance and scalability considerations](#performance-and-scalability-considerations)
 - [Useful development commands](#useful-development-commands)
 
 ## Product overview
@@ -33,7 +42,7 @@ When someone visits the short URL, the API resolves the code using Redis when po
 
 ## Features
 
-- Generate seven-character short codes using cryptographically secure randomness.
+- Generate seven-character short codes using cryptographically secure randomness. The database column allows values up to 16 characters; the generation policy and storage capacity are separate constraints.
 - Accept HTTP and HTTPS destinations; reject malformed URLs and embedded credentials.
 - Optional link expiration and administrative deactivation.
 - HTTP 302 redirects.
@@ -47,24 +56,36 @@ When someone visits the short URL, the API resolves the code using Redis when po
 
 ## Architecture
 
-```text
-                         CREATE / STATS REQUESTS
-Browser (React + TypeScript) --------------------------+
-        |                                              |
-        | fetch /api/v1                                v
-        +----------------------------------------> FastAPI API
-                                                      |
-                            +-------------------------+-------------------+
-                            |                         |                   |
-                            v                         v                   v
-                       PostgreSQL                  Redis cache        Redis Streams
-                    (source of truth)          (redirect mappings)   (click events)
-                            ^                                             |
-                            |                                             v
-                            +-------------------------------------- Python worker
-                                                             validates + persists
-                                                             then acknowledges
+```mermaid
+flowchart TB
+    U[Browser / Visitor]
+    FE[React + TypeScript frontend
+Vite-built static assets]
+    API[FastAPI API
+link creation · redirects · stats]
+    PG[(PostgreSQL
+source of truth)]
+    RC[(Redis cache
+short-code mappings)]
+    RS[(Redis Streams
+click events)]
+    W[Python analytics worker
+validate · persist · acknowledge]
+
+    U -->|Load application| FE
+    FE -->|Create link / read stats| API
+    U -->|GET /{code}| API
+    API -->|Create / query links| PG
+    API <-->|Cache lookup / fill| RC
+    API -->|Publish click event| RS
+    API -->|HTTP 302 Location| U
+    RS -->|Consume via consumer group| W
+    W -->|Insert idempotently| PG
+    W -->|XACK after persistence| RS
+    PG -->|Persisted analytics| API
 ```
+
+The diagram separates the synchronous redirect path from asynchronous analytics processing. The browser receives the redirect without waiting for the worker to write the click event to PostgreSQL. Redis is used for both redirect caching and event transport; PostgreSQL remains the durable source of truth.
 
 ### Component responsibilities
 
@@ -109,6 +130,45 @@ Browser (React + TypeScript) --------------------------+
 - **Safe retries:** unique event IDs make duplicate message delivery idempotent.
 - **Clear responsibilities:** UI, HTTP routes, persistence, caching, and background processing are separated.
 
+## Docker application architecture
+
+The application is packaged as five Docker Compose services. This section describes application containers and their runtime relationships; cloud infrastructure, Jenkins, image publishing, and remote deployment remain outside this application README.
+
+| Compose service | Application role | Image/build approach |
+|---|---|---|
+| `frontend` | Serves the React application | Custom multi-stage image: Node.js build stage followed by Nginx runtime stage |
+| `api` | Runs the FastAPI HTTP application | Custom backend image |
+| `worker` | Processes click events | Reuses the backend image with a different startup command |
+| `postgres` | Stores links and click events | `postgres:17-alpine` |
+| `redis` | Redirect cache and click-event stream | `redis:7-alpine` |
+
+### Why the API and worker share an image
+
+The API and worker are two processes from the same backend codebase and dependency set. Building one backend image avoids maintaining duplicate dependency layers. Compose starts the API with the Uvicorn application command and starts the worker with `python -m app.worker.runner`. They remain separate containers, so either process can be restarted or scaled independently.
+
+### Frontend multi-stage image
+
+The frontend image uses Node.js to install dependencies and produce the Vite build output. A separate Nginx runtime stage serves the generated static files. Node.js and development dependencies are not required in the final static-file-serving container.
+
+### Compose networking
+
+Compose services on the same project network discover one another by service name. From the API and worker containers, the expected service endpoints are:
+
+- PostgreSQL: `postgres:5432`
+- Redis: `redis:6379`
+
+These are container-network addresses. They are different from host-published ports used by a browser or a developer on the host. For example, a browser may access a published frontend port on `localhost`, while the API container connects to PostgreSQL using `postgres:5432` rather than `localhost:5432`.
+
+### Persistent data
+
+The Compose configuration uses named volumes for PostgreSQL and Redis data (including Redis AOF persistence configuration in the existing setup). Named volumes keep service data outside the writable layer of an individual container, so recreating a container does not by itself recreate an empty database. Volumes still require backups and an appropriate recovery plan; they are not a substitute for backups.
+
+### Health checks and startup dependencies
+
+The Compose configuration defines health checks for supporting services and uses dependency conditions so dependent services can wait for required services to become healthy during startup. Startup ordering does not guarantee that a dependency will remain available for the lifetime of the application; the API and worker still need bounded timeouts and failure handling.
+
+> The exact ports, environment values, volume names, health-check commands, and Compose service definitions are defined by the checked-in Compose file. Keep that file as the source of truth if this summary and the implementation ever differ.
+
 ## Request and data flows
 
 ### 1. Create a short link
@@ -120,6 +180,18 @@ Browser (React + TypeScript) --------------------------+
 5. SQLAlchemy inserts the link into PostgreSQL. The database enforces code uniqueness; collisions are retried within a bounded limit.
 6. The API returns HTTP `201` with the short code, short URL, destination, creation time, and optional expiry.
 
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant API as FastAPI API
+    participant DB as PostgreSQL
+    Browser->>API: POST /api/v1/links
+    API->>API: Validate URL and generate code
+    API->>DB: Insert link mapping
+    DB-->>API: Persisted link
+    API-->>Browser: 201 Created + short URL
+```
+
 ### 2. Resolve and redirect
 
 1. A browser requests `GET /{code}`.
@@ -129,6 +201,26 @@ Browser (React + TypeScript) --------------------------+
 5. A valid mapping may be cached. Cache TTL is capped by the link's expiry.
 6. The API publishes a click event to Redis Streams and returns HTTP `302`.
 7. The browser follows the `Location` header to the destination.
+
+```mermaid
+sequenceDiagram
+    participant Visitor
+    participant API as FastAPI API
+    participant Cache as Redis cache
+    participant DB as PostgreSQL
+    participant Stream as Redis Streams
+    Visitor->>API: GET /{code}
+    API->>Cache: Lookup code
+    alt Cache hit
+        Cache-->>API: Original URL
+    else Cache miss or cache unavailable
+        API->>DB: Lookup link mapping
+        DB-->>API: Link state and destination
+        API->>Cache: Populate cache (when available)
+    end
+    API->>Stream: Publish click event (best effort)
+    API-->>Visitor: 302 Location: destination
+```
 
 If event enqueueing fails, the redirect is not unnecessarily blocked. The failure is logged, but that click may be absent from analytics.
 
@@ -140,6 +232,19 @@ If event enqueueing fails, the redirect is not unnecessarily blocked. The failur
 4. It commits the database transaction.
 5. It acknowledges the Redis message only after successful persistence or confirmation of an existing event.
 6. Recoverable failures are retried with bounded backoff. Malformed or repeatedly failing events can be routed to the configured dead-letter stream.
+
+```mermaid
+sequenceDiagram
+    participant Stream as Redis Streams
+    participant Worker as Python worker
+    participant DB as PostgreSQL
+    Worker->>Stream: Read group messages
+    Stream-->>Worker: Click event
+    Worker->>Worker: Validate event
+    Worker->>DB: Insert using unique event_id
+    DB-->>Worker: Commit / already exists
+    Worker->>Stream: Acknowledge (XACK)
+```
 
 This is **at-least-once delivery with idempotent database writes**, not an exactly-once guarantee. Analytics can lag behind redirects, and queued events can be lost if Redis data is lost or enqueueing fails.
 
@@ -494,7 +599,7 @@ Validation errors use HTTP `422`. Public responses should not expose internal st
 | Field | Purpose |
 |---|---|
 | `id` | UUID primary key |
-| `code` | Unique, indexed short code (up to 16 characters) |
+| `code` | Unique, indexed short code (storage limit up to 16 characters; current generator is documented as producing seven characters) |
 | `original_url` | Destination URL |
 | `created_at` | Timezone-aware creation timestamp |
 | `expires_at` | Nullable expiration timestamp |
@@ -517,13 +622,17 @@ Timestamps use UTC consistently. Raw visitor IP addresses are not stored. Indexe
 
 See `.env.example` for the full list. Important settings:
 
+Configuration is consumed in different places. Backend settings such as `DATABASE_URL` and `REDIS_URL` are used by server-side processes. `VITE_API_BASE_URL` is a Vite frontend build variable: values prefixed with `VITE_` are made available to browser code and must not contain secrets. A value baked into a production Vite bundle is selected when the frontend is built; changing a backend `.env` file after that build does not rewrite the already-generated JavaScript bundle.
+
+The README currently lists both `FRONTEND_API_BASE_URL` and `VITE_API_BASE_URL`, but the uploaded material does not include the application source or `.env.example` needed to verify which code reads `FRONTEND_API_BASE_URL`. Check the settings module and frontend build configuration before treating it as required. Do not maintain two variables for the same purpose unless the implementation explicitly consumes both.
+
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | SQLAlchemy PostgreSQL connection URL using Psycopg 3 |
 | `REDIS_URL` | Redis connection URL |
 | `PUBLIC_BASE_URL` | Trusted base URL used to build short links |
-| `FRONTEND_API_BASE_URL` | API URL used by frontend configuration |
-| `VITE_API_BASE_URL` | Browser-visible API URL for Vite |
+| `FRONTEND_API_BASE_URL` | Listed in the current configuration; verify its actual consumer in the source before relying on it |
+| `VITE_API_BASE_URL` | Build-time API base URL exposed to browser code by Vite; not a secret |
 | `ADMIN_API_TOKEN` | Enables administrative link deactivation when configured |
 | `ALLOWED_FRONTEND_ORIGINS` | Comma-separated CORS origins |
 | `REDIRECT_CACHE_TTL_SECONDS` | Maximum redirect cache TTL; default 300 seconds |
@@ -618,8 +727,9 @@ Don't immediately use `--force` or `--legacy-peer-deps`. Check the versions in `
 ### Frontend loads but API requests fail
 
 - Verify the API is running at port 8000.
-- Check `VITE_API_BASE_URL` in `frontend/.env.local`, if set.
+- Check `VITE_API_BASE_URL` in `frontend/.env.local`, if set, and confirm it points to the API URL reachable by the browser (not a Docker-only service hostname such as `api`).
 - Confirm `ALLOWED_FRONTEND_ORIGINS` includes the exact browser origin (usually `http://localhost:5173`).
+- If the frontend is served from a built image, rebuild the frontend after changing `VITE_API_BASE_URL`; restarting only the backend does not change a value already embedded in the frontend bundle.
 - Restart Vite after changing frontend environment variables.
 
 ### Click counts do not update
@@ -641,6 +751,43 @@ Don't immediately use `--force` or `--legacy-peer-deps`. Check the versions in `
 - Idempotency prevents duplicate processing of one event ID; it does not deduplicate separate visits from the same visitor.
 - No raw visitor IP addresses are persisted. Referrer host and coarse user-agent family can still be sensitive in some contexts.
 - The first version reports aggregate counts only; it doesn't provide time-series charts, geolocation, unique-user detection, or per-link access control.
+
+## Failure handling and recovery
+
+The application has several explicit failure-handling behaviours. The table summarizes the intended behaviour described by the current application design; verify it against the implementation and tests when changing these paths.
+
+| Failure or condition | Application behaviour / consideration |
+|---|---|
+| Redis cache lookup fails | The API uses a bounded Redis operation and falls back to PostgreSQL for the redirect mapping. |
+| Cache miss | The API reads the mapping from PostgreSQL and may repopulate Redis. |
+| Redis event enqueue fails | The redirect is not held open waiting for analytics; the failure is logged and that click may be missing from analytics. |
+| Worker stops after reading a message | The message remains pending in the consumer group and can be recovered according to the configured pending-message policy. |
+| Worker receives a duplicate event | The unique event ID and idempotent database write prevent the same event from being persisted twice. |
+| Worker encounters a transient database or processing error | The worker retries with bounded backoff and delivery limits. |
+| Event is malformed or repeatedly fails | It can be routed to the configured dead-letter stream for investigation. |
+| PostgreSQL is unavailable | Link creation and analytics persistence cannot complete; readiness should report unavailable dependencies. Redirect cache hits may still be possible, but this should not be treated as a durable availability guarantee. |
+| Link is deactivated or expires | The API returns `410`; cache invalidation is attempted when Redis is available. |
+
+### Operational recovery checks
+
+When analytics stop updating, check the API logs for enqueue failures, inspect the Redis Stream and consumer group's pending entries, check worker logs and dead-letter messages, and verify PostgreSQL connectivity. When redirects fail, check the API readiness endpoint, Redis connectivity, PostgreSQL connectivity, and whether the link is expired or inactive.
+
+Redis persistence settings reduce some data-loss risks but do not guarantee that queued events survive every host, disk, or Redis failure. Back up PostgreSQL independently and decide how Redis stream data should be recovered for the deployment environment.
+
+## Performance and scalability considerations
+
+The current design separates responsibilities so that the main request path can remain relatively lightweight. The following are potential scaling directions, not claims that the initial deployment already implements them.
+
+| Component | Current role | Possible scaling or tuning direction |
+|---|---|---|
+| React/Nginx frontend | Serves static frontend assets | Serve through a CDN or multiple web instances behind a load balancer when traffic requires it. |
+| FastAPI API | Handles link creation, redirects, and stats | Run multiple stateless API instances behind a load balancer; use shared Redis and PostgreSQL rather than process-local state. |
+| Redis cache | Reduces repeated PostgreSQL lookups | Size memory, choose an eviction policy, monitor hit rate and latency, and configure persistence according to the queue's durability needs. |
+| Redis Streams | Buffers click events for workers | Monitor stream length and pending entries; define retention and trimming policies that do not remove unprocessed events. |
+| Analytics worker | Persists events asynchronously | Add worker consumers in the same consumer group and tune batch size/concurrency while preserving idempotency. |
+| PostgreSQL | Stores authoritative application data | Review indexes and query plans, use connection pooling, monitor storage and connections, and consider read replicas only when justified. |
+
+Scaling the API and worker independently is one benefit of keeping them as separate processes. More replicas do not automatically improve throughput: database connection limits, Redis capacity, stream backlog, event processing time, and duplicate-delivery handling must also be monitored.
 
 ## Useful development commands
 
