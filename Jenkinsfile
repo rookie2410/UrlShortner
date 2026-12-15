@@ -30,6 +30,44 @@ pipeline {
             }
         }
 
+        stage('Backend Quality Checks') {
+            steps {
+                sh '''
+                    docker run --rm \
+                        --user "$(id -u):$(id -g)" \
+                        -v "$WORKSPACE/backend:/app" \
+                        -w /app \
+                        python:3.12-slim \
+                        sh -c '
+                            python -m venv /tmp/ci-venv &&
+                            export PATH="/tmp/ci-venv/bin:$PATH" &&
+                            python -m pip install --no-cache-dir -e ".[test]" &&
+                            ruff check . &&
+                            pytest
+                        '
+                '''
+            }
+        }
+
+        stage('Frontend Quality Checks') {
+            steps {
+                sh '''
+                    docker run --rm \
+                        --user "$(id -u):$(id -g)" \
+                        -e npm_config_cache=/tmp/npm-cache \
+                        -v "$WORKSPACE/frontend:/app" \
+                        -w /app \
+                        node:22-alpine \
+                        sh -c '
+                            npm ci &&
+                            npm run lint &&
+                            npm run test &&
+                            npm run build
+                        '
+                '''
+            }
+        }
+
         stage('Build Docker Images') {
             steps {
                 script {
