@@ -95,7 +95,7 @@ pipeline {
                             echo "Creating deployment directory..."
 
                             ssh ${APP_USER}@${APP_HOST} \
-                                "mkdir -p ${DEPLOY_DIR}"
+                                "sudo mkdir -p ${DEPLOY_DIR} && sudo chown ubuntu:ubuntu ${DEPLOY_DIR}"
 
                             echo "Transferring Docker Compose file..."
 
