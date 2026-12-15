@@ -1,0 +1,20 @@
+
+aws_region = "ap-south-1"
+
+environment = "dev"
+
+vpc_id = "vpc-0212f604c29291b18"
+
+subnet_id = "REPLACE_WITH_YOUR_SUBNET_ID"
+
+ami_id = "ami-0bea84de378110048"
+
+instance_type = "t3.medium"
+
+key_name = "app"
+
+ssh_cidr = "REPLACE_WITH_YOUR_PUBLIC_IP/32"
+
+root_volume_size = 30
+
+root_volume_encrypted = true

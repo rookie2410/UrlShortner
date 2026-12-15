@@ -1,3 +1,4 @@
+
 terraform {
   required_version = ">= 1.5.0"
 
@@ -11,4 +12,12 @@ terraform {
 
 provider "aws" {
   region = var.aws_region
+
+  default_tags {
+    tags = {
+      Project     = "UrlShortner"
+      Environment = var.environment
+      ManagedBy   = "Terraform"
+    }
+  }
 }
