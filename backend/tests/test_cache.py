@@ -1,5 +1,4 @@
 from datetime import datetime, timezone, timedelta
-import json
 from app.cache.redirect_cache import RedirectCache
 from app.core.config import Settings
 from app.models import Link
@@ -12,12 +11,14 @@ class FakeRedis:
         self.fail = False
 
     def set(self, key, value, ex):
-        if self.fail: raise TimeoutError("test timeout")
+        if self.fail:
+            raise TimeoutError("test timeout")
         self.values[key] = value
         self.ttls[key] = ex
 
     def get(self, key):
-        if self.fail: raise TimeoutError("test timeout")
+        if self.fail:
+            raise TimeoutError("test timeout")
         return self.values.get(key)
 
     def delete(self, key):
@@ -42,7 +43,8 @@ def test_cache_ttl_is_capped_by_expiration():
 
 
 def test_redis_failure_is_a_cache_miss():
-    redis = FakeRedis(); redis.fail = True
+    redis = FakeRedis()
+    redis.fail = True
     cache = RedirectCache(redis, Settings())
     assert cache.get("AbCdEfG") is None
 

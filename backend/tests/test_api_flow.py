@@ -1,6 +1,6 @@
 from datetime import datetime, timezone, timedelta
 from sqlalchemy import select
-from app.models import ClickEvent, Link
+from app.models import Link
 from app.worker.processor import persist_event
 
 

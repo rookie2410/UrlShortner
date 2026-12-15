@@ -16,12 +16,14 @@ class FlakyRedis:
 
     def get(self, key):
         self.get_calls += 1
-        if self.fail: raise TimeoutError("offline")
+        if self.fail:
+            raise TimeoutError("offline")
         return self.values.get(key)
 
     def xadd(self, stream, fields):
         self.xadd_calls += 1
-        if self.fail: raise TimeoutError("offline")
+        if self.fail:
+            raise TimeoutError("offline")
         return "1-0"
 
 

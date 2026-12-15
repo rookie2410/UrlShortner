@@ -1,4 +1,4 @@
-from collections import deque
+# ruff: noqa: E402
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
@@ -14,7 +14,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.api.dependencies import RuntimeServices
-from app.api.routes.links import get_runtime
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app

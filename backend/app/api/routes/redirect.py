@@ -8,7 +8,6 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from app.api.routes.links import get_runtime
 from app.api.dependencies import RuntimeServices
-from app.core.config import get_settings
 from app.db.session import get_db
 from app.repositories.links import get_link_by_code, is_link_unavailable
 from app.schemas.links import ClickEventPayload
