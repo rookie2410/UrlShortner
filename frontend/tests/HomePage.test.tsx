@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+afterEach(() => {
+  cleanup();
+});
 import userEvent from '@testing-library/user-event';
 import { HomePage } from '../src/pages/HomePage';
 import { createLink, getLinkStats } from '../src/api/client';
@@ -59,15 +62,40 @@ describe('HomePage', () => {
     expect(screen.queryByLabelText('Generated short link')).not.toBeInTheDocument();
   });
 
+  
   it('handles clipboard permission failures', async () => {
     vi.mocked(getLinkStats).mockResolvedValue(stats);
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('blocked')) } });
+
     const user = userEvent.setup();
+
+    // Mock clipboard AFTER userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn().mockRejectedValue(new Error('blocked')),
+      },
+    });
+
     render(<HomePage />);
-    await user.type(screen.getByLabelText(/destination url/i), 'https://example.com/path');
-    await user.click(screen.getByRole('button', { name: /create short link/i }));
-    const copyButton = await screen.findByRole('button', { name: /copy short link/i });
+
+    await user.type(
+      screen.getByLabelText(/destination url/i),
+      'https://example.com/path'
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: /create short link/i })
+    );
+
+    const copyButton = await screen.findByRole('button', {
+      name: /copy short link/i,
+    });
+
     await user.click(copyButton);
-    expect(await screen.findByText(/select the url above to copy it manually/i)).toBeInTheDocument();
+
+    expect(
+      await screen.findByText(/select the url above to copy it manually/i)
+    ).toBeInTheDocument();
   });
+
 });

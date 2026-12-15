@@ -38,7 +38,6 @@ export function HomePage() {
   useEffect(() => {
     if (!createdLink) return;
     let cancelled = false;
-    setStatsState('loading');
     getLinkStats(createdLink.code).then((value) => {
       if (!cancelled) {
         setStats(value);
