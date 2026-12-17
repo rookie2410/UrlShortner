@@ -5,13 +5,13 @@ pipeline {
     parameters {
     string(
         name: 'APP_HOST',
-        defaultValue: '172.31.30.24',
+        defaultValue: '172.31.31.212',
         description: 'Private IP address of the Application EC2 server'
     )
 
     string(
         name: 'APP_PUBLIC_IP',
-        defaultValue: '54.208.148.63',
+        defaultValue: '54.160.246.232',
         description: 'Public IP address of the Application EC2 server'
     )
 }
