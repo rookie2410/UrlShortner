@@ -5,22 +5,34 @@ pipeline {
     parameters {
     string(
         name: 'APP_HOST',
-        defaultValue: '172.31.17.149',
+        defaultValue: '10.0.11.112',
         description: 'Private IP address of the Application EC2 server'
     )
 
     string(
-        name: 'APP_PUBLIC_IP',
-        defaultValue: '34.227.229.225',
-        description: 'Public IP address of the Application EC2 server'
+        name: 'APP_URL',
+        defaultValue: 'shortlink-alb-1032021923.us-east-1.elb.amazonaws.com',
+        description: 'shortlink AWS ALB DNS address that points to the Application EC2 server'
+    )
+
+    string(
+        name: 'DB_HOST',
+        defaultValue: 'shortlink-postgres.crusk0kkiyhx.us-east-1.rds.amazonaws.com',
+        description: 'Database RDS endpoint address that points to the Postgres RDS server'
     )
 }
 
     environment {
         BACKEND_IMAGE  = 'rookie241099/shortlink-backend'
         FRONTEND_IMAGE = 'rookie241099/shortlink-frontend'
-        APP_USER       = 'ubuntu'
+        APP_USER       = 'deploy'
         DEPLOY_DIR     = '/opt/shortlink'
+
+        // Explicitly expose build parameters
+        APP_HOST       = "${params.APP_HOST}"
+        APP_URL        = "${params.APP_URL}"
+        DB_HOST        = "${params.DB_HOST}"
+
     }
 
     stages {
@@ -84,7 +96,7 @@ pipeline {
                         -f backend/Dockerfile backend
 
                     docker build \
-                        --build-arg VITE_API_BASE_URL=http://${APP_PUBLIC_IP}:8000/api/v1 \
+                        --build-arg VITE_API_BASE_URL=http://${APP_URL}:8000/api/v1 \
                         -t ${FRONTEND_IMAGE}:${IMAGE_TAG} \
                         -t ${FRONTEND_IMAGE}:latest \
                         -f frontend/Dockerfile frontend
@@ -133,7 +145,7 @@ pipeline {
                             echo "Creating deployment directory..."
 
                             ssh ${APP_USER}@${APP_HOST} \
-                                "sudo mkdir -p ${DEPLOY_DIR} && sudo chown ubuntu:ubuntu ${DEPLOY_DIR}"
+                                "sudo mkdir -p ${DEPLOY_DIR} && sudo chown ${APP_USER}:${APP_USER} ${DEPLOY_DIR}"
 
                             echo "Transferring Docker Compose file..."
 
@@ -156,7 +168,7 @@ pipeline {
                             echo "Updating public IP configuration..."
 
                             ssh ${APP_USER}@${APP_HOST} \
-                                "python3 ${DEPLOY_DIR}/update_env.py '${APP_PUBLIC_IP}'"
+                                "python3 ${DEPLOY_DIR}/update_env.py '${APP_URL}' '${DB_HOST}'"
 
                             echo "Validating Docker Compose configuration..."
 
