@@ -155,10 +155,10 @@ pipeline {
                             echo "Transferring complete environment file..."
 
                             scp "$ENV_FILE" \
-                                ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/.env.aws
+                                ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/.env
 
                             ssh ${APP_USER}@${APP_HOST} \
-                                "chmod 600 ${DEPLOY_DIR}/.env.aws"
+                                "chmod 600 ${DEPLOY_DIR}/.env"
 
                             echo "Transferring environment update script..."
 
