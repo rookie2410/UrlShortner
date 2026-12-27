@@ -7,7 +7,7 @@ if len(sys.argv) != 3:
 
 app_host, db_host = sys.argv[1], sys.argv[2]
 
-env_file = Path("/opt/shortlink/.env.aws")
+env_file = Path("/opt/shortlink/.env")
 if not env_file.is_file():
     raise SystemExit(".env file not found")
 
