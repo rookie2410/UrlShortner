@@ -173,7 +173,7 @@ pipeline {
                             echo "Validating Docker Compose configuration..."
 
                             ssh ${APP_USER}@${APP_HOST} \
-                                "cd ${DEPLOY_DIR} && docker compose config --quiet"
+                                "cd ${DEPLOY_DIR} && docker compose -f docker-compose.aws.yml config --quiet"
 
                             echo "Stopping and removing previous containers..."
 
