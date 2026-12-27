@@ -5,19 +5,19 @@ pipeline {
     parameters {
     string(
         name: 'APP_HOST',
-        defaultValue: '10.0.11.112',
+        defaultValue: '10.0.11.176',
         description: 'Private IP address of the Application EC2 server'
     )
 
     string(
         name: 'APP_URL',
-        defaultValue: 'shortlink-alb-1032021923.us-east-1.elb.amazonaws.com',
+        defaultValue: 'shortlink-alb-1302639816.us-east-1.elb.amazonaws.com',
         description: 'shortlink AWS ALB DNS address that points to the Application EC2 server'
     )
 
     string(
         name: 'DB_HOST',
-        defaultValue: 'shortlink-postgres.crusk0kkiyhx.us-east-1.rds.amazonaws.com',
+        defaultValue: 'shortlink-postgres.ch0a42m66jz9.us-east-1.rds.amazonaws.com',
         description: 'Database RDS endpoint address that points to the Postgres RDS server'
     )
 }
