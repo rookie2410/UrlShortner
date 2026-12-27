@@ -149,8 +149,8 @@ pipeline {
 
                             echo "Transferring Docker Compose file..."
 
-                            scp docker-compose.yml \
-                                ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/docker-compose.aws.yml
+                            scp docker-compose.aws.yml \
+                                ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/docker-compose.yml
 
                             echo "Transferring complete environment file..."
 
@@ -173,7 +173,7 @@ pipeline {
                             echo "Validating Docker Compose configuration..."
 
                             ssh ${APP_USER}@${APP_HOST} \
-                                "cd ${DEPLOY_DIR} && docker compose -f docker-compose.aws.yml config --quiet"
+                                "cd ${DEPLOY_DIR} && docker compose config --quiet"
 
                             echo "Stopping and removing previous containers..."
 
