@@ -15,7 +15,7 @@ services:
   api:
     image: docker.io/rookie241099/shortlink-backend:${IMAGE_TAG:-latest}
     env_file:
-      - .env.aws
+      - .env
     ports:
       - "8000:8000"
     depends_on:
@@ -37,7 +37,7 @@ services:
     image: docker.io/rookie241099/shortlink-backend:${IMAGE_TAG:-latest}
     command: ["python", "-m", "app.worker.runner"]
     env_file:
-      - .env.aws
+      - .env
     depends_on:
       api:
         condition: service_healthy
