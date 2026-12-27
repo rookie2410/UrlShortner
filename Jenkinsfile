@@ -150,7 +150,7 @@ pipeline {
                             echo "Transferring Docker Compose file..."
 
                             scp docker-compose.yml \
-                                ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/docker-compose.yml
+                                ${APP_USER}@${APP_HOST}:${DEPLOY_DIR}/docker-compose.aws.yml
 
                             echo "Transferring complete environment file..."
 
